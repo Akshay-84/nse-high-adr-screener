@@ -22,3 +22,6 @@ The local Streamlit dashboard reads the downloaded results inside the `data/` fo
 
 ## Known limitations
 Initial full backfill may fail or be slow due to NSE anti-automation restrictions, date-specific missing archives, or GitHub runner IP blocking. Scheduled runs may be delayed. Raw prices are **not** corporate-action-adjusted; potential discontinuities are flagged, not fixed. The current Nifty 500 list introduces survivorship bias in historical comparisons. This is an **end-of-day** screener, not real-time market data. Full VCP, benchmark relative strength, ORB and anchored VWAP are not implemented. Follow NSE data-use terms.
+
+## V4 momentum scanner
+The daily workflow now runs momentum.py after the V3 refresh. It produces momentum_all.csv, momentum_watchlist.csv (up to 15 qualifying names), momentum_breadth.json in the adr-results artifact. Run locally with python momentum.py then streamlit run momentum_app.py. It uses 8 heuristic setups, cross-sectional return ranks, ADR20 >=3%, price >=50, prior average volume >=200000 and turnover >=5 crore; candidate risk must not exceed ADR20. EP catalysts require manual verification. IPO inclusion relies on NSE security master dates. No order execution; unadjusted prices, incomplete history and corporate actions can distort results. No strategy backtest has been completed. The V3 dashboard remains available.

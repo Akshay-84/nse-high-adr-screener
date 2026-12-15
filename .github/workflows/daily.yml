@@ -1,0 +1,59 @@
+name: NSE High ADR daily downloader
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/daily.yml'
+      - 'engine.py'
+      - 'restore_previous.py'
+      - 'requirements.txt'
+      - 'tests/**'
+  workflow_dispatch:
+  schedule:
+    # 18:00, 20:00, 22:00 IST (UTC -05:30)
+    - cron: '30 12,14,16 * * 1-5'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nse-high-adr-data
+  cancel-in-progress: false
+jobs:
+  download-and-screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run offline tests
+        run: python -m unittest discover -s tests -v
+      - name: Restore cached market history
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: nse-market-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nse-market-
+      - name: Restore latest available artifact if cache is missing
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python restore_previous.py
+      - name: Refresh NSE data and calculate screener
+        run: python engine.py
+      - name: Save updated history in GitHub cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: nse-market-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload SQLite and screener results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adr-results
+          path: data/
+          if-no-files-found: warn
+          retention-days: 30

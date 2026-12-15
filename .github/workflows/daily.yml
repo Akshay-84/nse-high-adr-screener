@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/daily.yml'
       - 'engine.py'
+      - 'momentum.py'
+      - 'tests/test_momentum.py'
       - 'restore_previous.py'
       - 'requirements.txt'
       - 'tests/**'
@@ -43,6 +45,8 @@ jobs:
         run: python restore_previous.py
       - name: Refresh NSE data and calculate screener
         run: python engine.py
+      - name: Generate V4 momentum watchlist
+        run: python momentum.py
       - name: Save updated history in GitHub cache
         if: always()
         uses: actions/cache/save@v4

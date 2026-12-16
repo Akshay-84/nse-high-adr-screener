@@ -6,21 +6,139 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 st.set_page_config(page_title="NSE V4 Momentum",layout="wide")
 st.title("NSE V4 Multi-Strategy Momentum")
+import io
+import uuid
+import time
+import requests
+from streamlit.errors import StreamlitSecretNotFoundError
+
+API="https://api.github.com/repos/Akshay-84/nse-high-adr-screener"
+WORKFLOW=API+"/actions/workflows/daily.yml"
+RUNS_URL="https://github.com/Akshay-84/nse-high-adr-screener/actions/workflows/daily.yml"
+
+try:
+    token=str(st.secrets.get("GITHUB_TOKEN","")).strip()
+except (StreamlitSecretNotFoundError, FileNotFoundError):
+    token=""
+
+def github(method, url, **kwargs):
+    headers={"Authorization":f"Bearer {token}","Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
+    headers.update(kwargs.pop("headers",{}))
+    result=requests.request(method,url,headers=headers,timeout=25,**kwargs)
+    result.raise_for_status()
+    return result
+
+def get_snapshot():
+    # Pin both files to the same commit so results and breadth cannot disagree.
+    sha=github("GET",API+"/git/ref/heads/main").json()["object"]["sha"]
+    def raw(name):
+        return github("GET",API+"/contents/dashboard_data/"+name,params={"ref":sha},headers={"Accept":"application/vnd.github.raw+json"}).content
+    breadth=json.loads(raw("momentum_breadth.json"))
+    table=pd.read_csv(io.BytesIO(raw("momentum_all.csv")))
+    if not table.empty and not table.Date.astype(str).eq(str(breadth["date"])).all():
+        raise ValueError("Inconsistent snapshot date")
+    return table,breadth
+
+def refresh_snapshot():
+    st.session_state["remote_snapshot"]=get_snapshot()
+
+def recent_runs():
+    return github("GET",WORKFLOW+"/runs",params={"branch":"main","per_page":30}).json()["workflow_runs"]
+
+if token and "snapshot_attempted" not in st.session_state:
+    st.session_state["snapshot_attempted"]=True
+    try:
+        refresh_snapshot()
+    except (requests.RequestException,ValueError,KeyError):
+        pass
+
+@st.fragment(run_every=10 if st.session_state.get("pending_scan") else None)
+def scanner_controls():
+    st.subheader("Run scanner")
+    st.caption("Refreshes the latest available NSE closing data; this is not a live intraday scanner.")
+    if not token:
+        st.info("To enable the in-app Run Scanner button, add GITHUB_TOKEN in this private app's Streamlit Secrets. You can still run the workflow from GitHub.")
+        st.link_button("Run scanner on GitHub",RUNS_URL)
+        return
+    pending=st.session_state.get("pending_scan")
+    left,right=st.columns(2)
+    if left.button("Run Scanner",type="primary",disabled=bool(pending),use_container_width=True):
+        try:
+            active=next((r for r in recent_runs() if r["status"] in ("queued","in_progress","requested","waiting","pending")),None)
+            if active:
+                st.session_state["pending_scan"]={"run_id":active["id"],"started":time.time()}
+            else:
+                request_id=uuid.uuid4().hex
+                github("POST",WORKFLOW+"/dispatches",json={"ref":"main","inputs":{"request_id":request_id}})
+                st.session_state["pending_scan"]={"request_id":request_id,"started":time.time()}
+            st.session_state.pop("scan_message",None)
+            st.rerun()
+        except (requests.RequestException,ValueError,KeyError):
+            st.error("Could not start the scanner. Check the GitHub token, permissions and workflow settings.")
+    if right.button("Refresh latest list",disabled=bool(pending),use_container_width=True):
+        try:
+            refresh_snapshot()
+            st.session_state["scan_message"]=("success","Latest published watchlist loaded.")
+            st.rerun()
+        except (requests.RequestException,ValueError,KeyError):
+            st.error("Could not fetch the latest snapshot. The previous data is retained.")
+    if pending:
+        try:
+            if pending.get("run_id"):
+                run=github("GET",API+"/actions/runs/"+str(pending["run_id"])).json()
+            else:
+                run=next((r for r in recent_runs() if r.get("display_title")=="Dashboard scan "+pending["request_id"]),None)
+                if run:
+                    pending["run_id"]=run["id"]
+                    st.session_state["pending_scan"]=pending
+            if not run:
+                st.info("Scan requested. Waiting for GitHub to register the run.")
+            else:
+                st.link_button("View this scan in GitHub","https://github.com/Akshay-84/nse-high-adr-screener/actions/runs/"+str(run["id"]))
+                if run["status"]=="completed":
+                    if run["conclusion"]=="success":
+                        refresh_snapshot()
+                        date=st.session_state["remote_snapshot"][1]["date"]
+                        st.session_state["scan_message"]=("success",f"Scan completed. Watchlist loaded for {date}.")
+                    else:
+                        st.session_state["scan_message"]=("error","Scan did not succeed. Previous published watchlist retained.")
+                    st.session_state.pop("pending_scan",None)
+                    st.rerun()
+                else:
+                    st.info("Scanner status: "+run["status"].replace("_"," ").title()+" — checking automatically.")
+            if time.time()-pending["started"]>7500:
+                st.session_state.pop("pending_scan",None)
+                st.session_state["scan_message"]=("warning","Stopped monitoring. Check GitHub for the run status, then refresh the latest list.")
+                st.rerun()
+        except (requests.RequestException,ValueError,KeyError):
+            st.warning("Could not retrieve scan status or results. The app will retry while this page is open.")
+        if st.button("Stop monitoring",key="stop_scan"):
+            st.session_state.pop("pending_scan",None)
+            st.session_state["scan_message"]=("warning","Monitoring stopped; the GitHub scan may still be running.")
+            st.rerun()
+    elif st.session_state.get("scan_message"):
+        kind,msg=st.session_state["scan_message"]
+        getattr(st,kind)(msg)
+
+scanner_controls()
+
+
 root=Path(__file__).resolve().parent
 # Cloud reads the latest successful small snapshot committed by Actions.
 # Local installs may continue to use the original data folder.
 folders=[p for p in (root/"dashboard_data",root/"data") if (p/"momentum_all.csv").is_file() and (p/"momentum_breadth.json").is_file()]
-if not folders:
+snapshots=[]
+if folders:
+    data=max(folders,key=lambda p:json.loads((p/"momentum_breadth.json").read_text())["date"])
+    snapshots.append((pd.read_csv(data/"momentum_all.csv"),json.loads((data/"momentum_breadth.json").read_text())))
+if "remote_snapshot" in st.session_state:
+    snapshots.append(st.session_state["remote_snapshot"])
+if not snapshots:
     st.info("No published market snapshot yet. Check the daily GitHub Actions workflow.")
-    st.link_button("Open scanner runs","https://github.com/Akshay-84/nse-high-adr-screener/actions")
+    st.link_button("Open scanner runs",RUNS_URL)
     st.stop()
-data=max(folders,key=lambda p:json.loads((p/"momentum_breadth.json").read_text())["date"])
-try:
-    a=pd.read_csv(data/"momentum_all.csv")
-    b=json.loads((data/"momentum_breadth.json").read_text())
-except FileNotFoundError:
-    st.error("No completed V4 scan. Run engine.py then momentum.py.")
-    st.stop()
+# On the same date prefer the explicitly refreshed remote snapshot.
+a,b=max(reversed(snapshots),key=lambda pair:pair[1]["date"])
 st.caption(f"End-of-day: {b['date']} | IPO master available: {b['ipo_dates_available']}")
 today=datetime.now(ZoneInfo("Asia/Kolkata")).date()
 age=(today-datetime.strptime(b["date"],"%Y-%m-%d").date()).days

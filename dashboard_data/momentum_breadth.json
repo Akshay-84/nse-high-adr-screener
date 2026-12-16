@@ -3,5 +3,9 @@
   "coverage": 0.992,
   "advancing_pct": 29.03225806451613,
   "above50_pct": 0.20202020202020202,
-  "ipo_dates_available": true
+  "ipo_dates_available": true,
+  "ipo_rule_version": "guide-aldh-bldh-v1",
+  "ipo_age_limit": 90,
+  "ipo_candidates": 7,
+  "ipo_qualified": 4
 }

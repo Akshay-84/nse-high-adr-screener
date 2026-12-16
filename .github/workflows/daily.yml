@@ -15,7 +15,7 @@ on:
     # 18:00, 20:00, 22:00 IST (UTC -05:30)
     - cron: '30 12,14,16 * * 1-5'
 permissions:
-  contents: read
+  contents: write
   actions: read
 concurrency:
   group: nse-high-adr-data
@@ -47,6 +47,18 @@ jobs:
         run: python engine.py
       - name: Generate V4 momentum watchlist
         run: python momentum.py
+      - name: Publish dashboard snapshot
+        run: |
+          mkdir -p dashboard_data
+          cp data/momentum_all.csv data/momentum_watchlist.csv data/momentum_breadth.json dashboard_data/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboard_data/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update daily momentum dashboard snapshot"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
       - name: Save updated history in GitHub cache
         if: always()
         uses: actions/cache/save@v4

@@ -164,7 +164,7 @@ def watchlist_export(frame, key):
     st.download_button("Download symbols (.txt)",payload,file_name=f"{key}_symbols.txt",mime="text/plain",key=f"{key}_download")
     st.link_button("Open Dhan watchlist","https://web.dhan.co/")
 
-t1,t2=st.tabs(["Top 15","Explore candidates"])
+t1,t2,t3=st.tabs(["Top 15","Explore candidates","IPO Base — ALDH / BLDH"])
 with t1:
     w=a[a.Qualified].head(15)
     if w.empty: st.info("No setups passed all strict filters on this data date.")
@@ -181,4 +181,25 @@ with t2:
     st.dataframe(f,hide_index=True)
     st.caption("Export includes the filtered research candidates, including unqualified names.")
     watchlist_export(f,"filtered")
+with t3:
+    st.subheader("IPO Base — guide-based screening")
+    st.caption("Early listing bases above or below listing-day high. Daily OHLCV proxies; verify hourly and 15-minute charts.")
+    if "IPOType" not in a or b.get("ipo_rule_version")!="guide-aldh-bldh-v1":
+        st.info("Run Scanner to publish the new IPO rules.")
+    else:
+        i=a[a.IPOType.notna()].copy()
+        left,right=st.columns(2)
+        left.metric("IPO pattern candidates",len(i))
+        right.metric("Qualified IPO bases",int(i.IPOQualified.eq(True).sum()))
+        kind=st.selectbox("IPO setup",["All","ALDH","BLDH"])
+        qualified_only=st.checkbox("Qualified only",value=True,key="ipo_qualified_only")
+        if kind!="All": i=i[i.IPOType.eq(kind)]
+        if qualified_only: i=i[i.IPOQualified.eq(True)]
+        i=i.sort_values(["IPOScore","IPORisk"],ascending=[False,True])
+        cols=["Symbol","IPOType","IPOListingDate","IPODays","IPOSessions","IPOPrice","IPOLDH","IPOADR","IPOADRPeriods","IPOPivot","IPOBabyHigh","IPOStop","IPORisk","IPOLDHRoomR","IPOBaseRange","IPODry","IPOContraction","IPOInside","IPOScore","IPOQualified","IPOReview"]
+        if i.empty: st.info("No IPO candidates match these filters. Uncheck Qualified only to inspect near misses.")
+        st.dataframe(i[cols],hide_index=True)
+        watchlist_export(i,"ipo")
+        st.download_button("Download IPO base results",i[cols].to_csv(index=False),"ipo_base_watchlist.csv","text/csv")
+        st.caption("Defaults: listing age up to 90 days, at least 5 daily sessions, ADR at least 3% over available prior post-listing sessions (up to 20), price ≥ ₹50, average volume ≥ 2 lakh and turnover ≥ ₹5 crore. Large-cap or thematic exceptions, actual IPO status, intraday cheat entries and sector prioritization need chart/fundamental review. LDHRoomR is potential distance to listing-day resistance, not an exit target.")
 st.caption("Research only: raw price data, proxy rules, catalyst verification and intraday confirmation required. No orders placed.")

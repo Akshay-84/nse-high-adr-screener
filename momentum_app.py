@@ -33,11 +33,25 @@ c[1].metric("Advancing",f"{b['advancing_pct']:.1f}%")
 c[2].metric("Above 50 SMA",f"{b['above50_pct']:.1f}%")
 c[3].metric("Qualified",int(a.Qualified.sum()))
 if b['advancing_pct']<50: st.warning("Weak breadth: fewer than half the Nifty 500 sample advanced.")
+def watchlist_export(frame, key):
+    symbols=list(dict.fromkeys(frame["Symbol"].dropna().astype(str).str.strip().str.upper()))
+    symbols=[s for s in symbols if s]
+    if not symbols:
+        return
+    st.markdown("**Copy symbols to Dhan**")
+    fmt=st.radio("Symbol format",["Comma-separated","One per line","NSE: prefixed"],horizontal=True,key=f"{key}_format")
+    payload=("\n".join(symbols) if fmt=="One per line" else ",".join(("NSE:"+s if fmt=="NSE: prefixed" else s) for s in symbols))
+    st.caption(f"{len(symbols)} symbols — use the copy icon in the top-right of the box.")
+    st.code(payload,language=None,wrap_lines=True)
+    st.download_button("Download symbols (.txt)",payload,file_name=f"{key}_symbols.txt",mime="text/plain",key=f"{key}_download")
+    st.link_button("Open Dhan watchlist","https://web.dhan.co/")
+
 t1,t2=st.tabs(["Top 15","Explore candidates"])
 with t1:
     w=a[a.Qualified].head(15)
     if w.empty: st.info("No setups passed all strict filters on this data date.")
     st.dataframe(w[["Symbol","Price","ADR20","RVOL20","RS","Setups","Score","Trigger","Invalidation","RiskPct"]],hide_index=True)
+    watchlist_export(w,"qualified")
     st.download_button("Download watchlist",w.to_csv(index=False),"momentum_watchlist.csv","text/csv")
 with t2:
     strategies=sorted({s for x in a.Setups.dropna() for s in x.split("; ")})
@@ -47,4 +61,6 @@ with t2:
     f=a[(a.ADR20>=adr)&(a.Score>=score)&a.Setups.notna()]
     if selected: f=f[f.Setups.apply(lambda x:any(s in x.split("; ") for s in selected))]
     st.dataframe(f,hide_index=True)
+    st.caption("Export includes the filtered research candidates, including unqualified names.")
+    watchlist_export(f,"filtered")
 st.caption("Research only: raw price data, proxy rules, catalyst verification and intraday confirmation required. No orders placed.")

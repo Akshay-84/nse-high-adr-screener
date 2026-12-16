@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 import engine
+from ipo_base import ipo_base, MAX_AGE_DAYS
 
 def features(g):
     g=g.sort_values('date').reset_index(drop=True)
@@ -54,7 +55,11 @@ def scan():
     asof=pd.Timestamp(latest)
     ipo={s for s,d in listing.items() if pd.notna(d) and 0<=(asof-d).days<=730}
     rows=[]
+    ipo_rows=[]
     for s,g in bars[bars.symbol.isin(universe|ipo)].groupby('symbol'):
+        if s in ipo:
+            candidate=ipo_base(g,listing[s],latest)
+            if candidate is not None: ipo_rows.append(candidate)
         if len(g)>=22 and g.date.iloc[-1]==latest:
             f=features(g)
             if f is not None:
@@ -74,7 +79,6 @@ def scan():
         if r.VCP and r.Trend and r.NearPivot: setups.append('VCP proxy')
         if r.EP: setups.append('EP candidate: verify catalyst')
         if r.Burst: setups.append('Momentum burst')
-        if r.IPO and r.Trend and r.Tight5<=10 and r.VolumeDry<=.8 and r.NearPivot and r.Return21>=10: setups.append('IPO base')
         if r.Pullback: setups.append('Low-volume pullback')
         if r.Reversal: setups.append('Trend reversal')
         if r.Bounce: setups.append('Support bounce')
@@ -87,7 +91,32 @@ def scan():
         if triggered: score=max(score,40+20*(r.RVOL20>=2)+15*(r.RS>=70)+15*(0<risk<=r.ADR20)+10*(advancing>=50))
         qualified=bool(setups and r.ADR20>=3 and r.Price>=50 and r.AvgVolume>=200000 and r.TurnoverCr>=5 and not r.ActionWarning and 0<risk<=r.ADR20 and score>=60)
         output.append({**r.to_dict(),'Setups':'; '.join(setups),'Trigger':trigger,'Invalidation':stop,'RiskPct':risk,'Score':score,'Qualified':qualified})
-    out=pd.DataFrame(output).sort_values(['Score','RS','ADR20'],ascending=False)
+    out=pd.DataFrame(output)
+    ipo_columns=['Symbol','Date','IPOType','IPOListingDate','IPODays','IPOSessions','IPOLDH','IPOPrice','IPOADR','IPOADRPeriods','IPOAvgVolume','IPOTurnoverCr','IPODry','IPOBaseRange','IPOContraction','IPOInside','IPOPivot','IPOBabyHigh','IPOStop','IPORisk','IPOLDHRoomR','IPOScore','IPOQualified','IPOReview','IPOChartReview']
+    ip=pd.DataFrame(ipo_rows,columns=ipo_columns)
+    out=out.merge(ip,on=['Symbol','Date'],how='outer')
+    out['IPOQualified']=out.IPOQualified.eq(True)
+    out['Qualified']=out.Qualified.eq(True)
+    for i,r in out[out.IPOType.notna()].iterrows():
+        label='IPO base - '+r.IPOType
+        existing=r.Setups if isinstance(r.Setups,str) else ''
+        out.at[i,'Setups']='; '.join(filter(None,[existing,label]))
+        out.at[i,'IPO']=True
+        if pd.isna(r.Price):
+            for k,source in [('Price','IPOPrice'),('ADR20','IPOADR'),('AvgVolume','IPOAvgVolume'),('TurnoverCr','IPOTurnoverCr')]:
+                out.at[i,k]=r[source]
+            out.at[i,'Nifty500']=r.Symbol in universe
+        if r.IPOQualified and not r.Qualified or not existing:
+            for k,source in [('Trigger','IPOPivot'),('Invalidation','IPOStop'),('RiskPct','IPORisk'),('Score','IPOScore')]:
+                out.at[i,k]=r[source]
+        out.at[i,'Qualified']=bool(r.Qualified or r.IPOQualified)
+    out=out.sort_values(['Score','RS','ADR20'],ascending=False)
+    breadth['ipo_rule_version']='guide-aldh-bldh-v1'
+    breadth['ipo_age_limit']=MAX_AGE_DAYS
+    breadth['ipo_candidates']=len(ip)
+    breadth['ipo_qualified']=int(out.IPOQualified.sum())
+    print('IPO GUIDE RESULTS', latest, 'candidates',len(ip),'qualified',breadth['ipo_qualified'])
+    print(ip[['Symbol','IPOType','IPODays','IPOPrice','IPOLDH','IPOADR','IPOPivot','IPOStop','IPORisk','IPOScore','IPOQualified','IPOReview']].to_string(index=False))
     out.to_csv(data/'momentum_all.csv',index=False)
     watch=out[out.Qualified].head(15)
     watch.to_csv(data/'momentum_watchlist.csv',index=False)

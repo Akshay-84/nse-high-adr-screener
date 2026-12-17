@@ -6,6 +6,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 st.set_page_config(page_title="NSE V4 Momentum",layout="wide")
 st.title("NSE V4 Multi-Strategy Momentum")
+mode=st.sidebar.radio("Scanner mode",["End-of-day scanner","Live scanner"])
+if mode=="End-of-day scanner":
+    st.session_state["live_running"]=False
 import io
 import uuid
 import time
@@ -120,7 +123,8 @@ def scanner_controls():
         kind,msg=st.session_state["scan_message"]
         getattr(st,kind)(msg)
 
-scanner_controls()
+if mode=="End-of-day scanner":
+    scanner_controls()
 
 
 root=Path(__file__).resolve().parent
@@ -139,6 +143,10 @@ if not snapshots:
     st.stop()
 # On the same date prefer the explicitly refreshed remote snapshot.
 a,b=max(reversed(snapshots),key=lambda pair:pair[1]["date"])
+if mode=="Live scanner":
+    from live_app import render_live
+    render_live(a,b)
+    st.stop()
 st.caption(f"End-of-day: {b['date']} | IPO master available: {b['ipo_dates_available']}")
 today=datetime.now(ZoneInfo("Asia/Kolkata")).date()
 age=(today-datetime.strptime(b["date"],"%Y-%m-%d").date()).days

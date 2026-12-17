@@ -47,10 +47,11 @@ def render_live(snapshot, breadth):
     now = datetime.now(le.IST)
     date = pd.Timestamp(breadth["date"]).date()
     age = (now.date() - date).days
-    if not 1 <= age <= 4:
+    can_scan = 1 <= age <= 4
+    if not can_scan:
         st.warning(f"Daily reference {date} is not a recent prior session. Run the EOD scanner before the next market session.")
         st.session_state["live_running"] = False
-        return
+        st.session_state["live_once"] = False
     if st.session_state.get("live_day") != now.date():
         for key in ("live_result", "live_caches", "live_log", "live_seen", "live_error"):
             st.session_state.pop(key, None)
@@ -63,7 +64,7 @@ def render_live(snapshot, breadth):
     st.caption("Scans the Nifty 500 and recent listings present in the daily snapshot. Candle checks prioritize qualified IPOs and other setups. Price ≥ ₹50, past average volume ≥ 2 lakh, turnover ≥ ₹5 crore.")
     running = st.session_state.get("live_running", False)
     a, b, c, d = st.columns(4)
-    if a.button("Start live scanner", type="primary", disabled=running, use_container_width=True):
+    if a.button("Start live scanner", type="primary", disabled=running or not can_scan, use_container_width=True):
         st.session_state["live_running"] = True
         st.session_state["live_once"] = True
         st.rerun()
@@ -71,7 +72,7 @@ def render_live(snapshot, breadth):
         st.session_state["live_running"] = False
         st.session_state["live_once"] = False
         st.rerun()
-    if c.button("Run once", use_container_width=True):
+    if c.button("Run once", disabled=not can_scan, use_container_width=True):
         st.session_state["live_once"] = True
         st.rerun()
     if d.button("Test connection", use_container_width=True):
@@ -157,7 +158,7 @@ def render_live(snapshot, breadth):
             st.caption("Connect your token and start a scan during market hours.")
             return
         age_sec = (datetime.now(le.IST)-result["timestamp"]).total_seconds()
-        valid = not err and age_sec <= 150 and le.session_open(datetime.now(le.IST))
+        valid = can_scan and not err and age_sec <= 150 and le.session_open(datetime.now(le.IST))
         coverage = result["fresh"] / max(1, result["mapped"])
         if coverage < .8 or result["mapped"] < .9 * result["universe"]:
             valid = False

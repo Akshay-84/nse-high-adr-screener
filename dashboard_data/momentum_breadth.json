@@ -1,11 +1,11 @@
 {
-  "date": "2026-12-22",
+  "date": "2026-12-23",
   "coverage": 0.992,
-  "advancing_pct": 23.991935483870968,
+  "advancing_pct": 58.06451612903226,
   "above50_pct": 0.20202020202020202,
   "ipo_dates_available": true,
   "ipo_rule_version": "guide-aldh-bldh-v1",
   "ipo_age_limit": 90,
-  "ipo_candidates": 3,
-  "ipo_qualified": 1
+  "ipo_candidates": 5,
+  "ipo_qualified": 2
 }
